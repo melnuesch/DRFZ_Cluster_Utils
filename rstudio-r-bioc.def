@@ -1,0 +1,157 @@
+Bootstrap: docker
+From: rocker/rstudio
+
+# rstudio-r-bioc.def - v1, 2026-09-09
+
+%labels
+    Maintainer DRFZ HPC Team
+    Description RStudio Server image for single-cell, bulk RNA-seq, ATAC/ChIP-seq,
+                 proteomics(mass spec, NULISA), and CyTOF/flow analysis - system libraries only,
+                 R/Bioconductor packages remain user-installed for version flexibility.
+    BuiltFrom   Consolidated findings from R-package-installation troubleshooting,
+                 covering 7 analysis themes plus several user reports.
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+
+    # --- Case 1: compile-time headers needed by core Bioconductor infrastructure ---
+    # zlib: XVector and most compiled Bioconductor packages
+    # bzip2/lzma: Rhtslib (htslib compression backends) - Rsamtools, rtracklayer,
+    #             GenomicAlignments, and everything built on them
+    # curl: Rhdf5lib's CMake config step, plus any package doing HTTP internally
+    # xml2/ssl: flowWorkspace and general network/XML-handling packages
+    apt-get install -y --no-install-recommends \
+        zlib1g-dev \
+        libbz2-dev \
+        liblzma-dev \
+        libcurl4-openssl-dev \
+        libssl-dev \
+        libxml2-dev \
+        libhdf5-dev
+
+    # --- Case 2: igraph's runtime chain (Seurat, clustree/ggraph, DoubletFinder,
+    #             SeuratData, and anything using igraph for graph-based clustering) ---
+    apt-get install -y --no-install-recommends \
+        libglpk40 \
+        libglpk-dev \
+        libcolamd3 \
+        libamd3 \
+        libltdl7 \
+        libsuitesparseconfig7
+
+    # --- Case 3: curl's own transitive runtime dependencies (Kerberos/GSSAPI) ---
+    # Needed once curl's *runtime* .so (not just -dev headers) is exercised -
+    # surfaces via Rhdf5lib/flowCore/cytolib and similar CMake-based builds.
+    apt-get install -y --no-install-recommends \
+        libcurl4t64 \
+        libkrb5-dev \
+        libgssapi-krb5-2 \
+        libkrb5-3
+
+    # --- Case 4: build tooling for CMake-based packages (pkg-config) ---
+    # NOTE: cmake itself is deliberately NOT installed here - Bioconductor's own
+    # tooling auto-provisions a version-pinned copy per-user into
+    # ~/.cache/R/biocmake/ the first time a CMake-based package needs it.
+    # Adding a system-wide cmake would be redundant and could conflict with
+    # version-pinning that per-package builds may rely on.
+    apt-get install -y --no-install-recommends \
+        pkgconf
+
+   # --- Case 5: multi-layer chain for mzR / proteomics (netCDF -> HDF5-serial -> szip) ---
+    apt-get install -y --no-install-recommends \
+        libnetcdf-dev \
+        libnetcdf19t64 \
+        libhdf5-103-1t64 \
+        libhdf5-hl-100t64 \
+        libsz2 \
+        libaec0
+
+    # --- scATAC/ChIP batch: Rhtslib + motif-analysis tooling ---
+    # (liblzma-dev, libbz2-dev already covered above)
+    # GSL: TFBSTools / DirichletMultinomial
+    apt-get install -y --no-install-recommends \
+        libgsl-dev \
+        libgsl27 \
+        libgslcblas0
+
+    # --- misc runtime deps surfaced during batch testing ---
+    # libuv: the 'fs' package (pulled in by treeio and others)
+    apt-get install -y --no-install-recommends \
+        libuv1t64
+
+    # --- HTSlib command-line tools (bgzip, tabix) ---
+    # Needed by Signac and anything shelling out to htslib's CLI, not just its
+    # linked library. Unlike our earlier per-user workaround (which needed a
+    # .Rprofile PATH fix because the tools sat in ~/local), installing here
+    # puts them in /usr/bin, which is on the default PATH for every session
+    # automatically - no per-user PATH fix needed once baked into the image.
+    apt-get install -y --no-install-recommends \
+        tabix \
+        libhtscodecs2
+
+    # --- standard build toolchain ---
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        gfortran
+
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+
+
+    # --- Site-wide R defaults, so every project/WORKDIR gets these
+    #     automatically without any per-project setup ---
+    #
+    # WHY THIS MATTERS: the job script launches the container with
+    # `--home ${RSTUDIO_CWD}`, meaning R's $HOME (and therefore
+    # ~/.Rprofile, ~/.Renviron) is the PROJECT's scratch WORKDIR, not the
+    # user's real home directory. Anything placed only in a per-user
+    # ~/.Rprofile would have to be recreated for every new project
+    # directory. R_HOME/etc/Rprofile.site, by contrast, lives inside R's
+    # own installation -- which is part of THIS IMAGE -- so it's read
+    # automatically for every session, in every project, for every user,
+    # with no per-project setup required.
+    
+    # BiocManager must be installed here
+    Rscript -e 'if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager", repos = "https://p3m.dev/cran/__linux__/noble/latest")'
+    Rscript -e 'if (!requireNamespace("remotes", quietly = TRUE)) install.packages("remotes", repos = "https://p3m.dev/cran/__linux__/noble/latest")'
+    
+    # Find R's actual etc/ directory inside this image (varies slightly
+    # by R installation layout) and confirm before relying on it:
+    #   Rscript -e 'R.home("etc")'
+    # For the rocker/rstudio family this is normally /usr/local/lib/R/etc.
+    cat >> /usr/local/lib/R/etc/Rprofile.site << 'EOF'
+
+# --- Ensure Bioconductor repos are always
+#     configured, not just CRAN. Without this, any Bioconductor-only
+#     package fails immediately with the misleading "not available for
+#     this version of R" error.
+if (requireNamespace("BiocManager", quietly = TRUE)) {
+  options(repos = BiocManager::repositories())
+}
+EOF
+
+%help
+    RStudio Server image with system libraries pre-installed to support
+    compiling common single-cell, bulk RNA-seq, epigenetics, proteomics, and
+    cytometry R/Bioconductor packages (Seurat, DESeq2, Signac, mzR, flowCore,
+    and everything built on them) without per-user manual `.deb` extraction.
+
+    R/Bioconductor packages themselves are NOT pre-installed - install them
+    normally via install.packages()/BiocManager::install() inside RStudio.
+    This is intentional: it preserves version flexibility across projects
+    rather than forcing everyone onto one pinned package set.
+
+    WORKS ACROSS ALL PROJECT DIRECTORIES, NO PER-PROJECT SETUP NEEDED:
+    System libraries are installed to the image's
+    default system paths (found automatically, no CPPFLAGS/LDFLAGS/
+    LD_LIBRARY_PATH needed), binaries land in /usr/bin (already on PATH),
+    and the Bioconductor-repos fix is baked into R's site-wide
+    Rprofile.site rather than a per-user .Rprofile. A brand new project
+    WORKDIR should work correctly on first use with no manual fixes.
+
+    Built FROM rocker/rstudio with NO version tag pinned. This means "latest"
+    at build time - if you rebuild this image later, you may get a different 
+    upstream R/RStudio version than today's.
+
+  

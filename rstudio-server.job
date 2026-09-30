@@ -70,7 +70,10 @@ readonly PORT=$(/usr/bin/python3 -c 'import socket; s=socket.socket(); s.bind(("
 cat 1>&2 <<END
 1. SSH tunnel from your workstation using the following command:
 
-   ssh -N -L 8787:${HOSTNAME}:${PORT} ${APPTAINERENV_USER}@z1.zib.de
+   ssh -N -L 8787:${HOSTNAME}:${PORT} ${APPTAINERENV_USER}@z3.zib.de
+
+   (or if that doesn't work try:
+   ssh -N -L 8787:${HOSTNAME}:${PORT} ${APPTAINERENV_USER}@z3)
 
    and point your web browser to http://localhost:8787
 

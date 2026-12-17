@@ -1,7 +1,7 @@
 Bootstrap: docker
-From: rocker/rstudio
+From: rocker/rstudio:4.6.1
 
-# rstudio-r-bioc.def - v1, 2026-09-09
+# rstudio-r-bioc.def - v2, 2026-12-17
 
 %labels
     Maintainer DRFZ HPC Team

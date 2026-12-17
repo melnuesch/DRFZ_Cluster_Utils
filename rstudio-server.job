@@ -21,7 +21,7 @@
 # jobID assigned by SLURM when our job is submitted.
 
 RSTUDIO_CWD="/scratch/htc/<username>/WORKDIR" # UPDATE THIS LINE
-RSTUDIO_SIF="/home/htc/<username>/rstudio-server-sif/rstudio_latest.sif" # UPDATE THIS LINE
+RSTUDIO_SIF="/home/htc/<username>/rstudio-shared-image-build/rstudio-r-bioc.sif" # UPDATE THIS LINE
 
 # Create temp directory for ephemeral content to bind-mount in the container
 RSTUDIO_TMP="$TMPDIR"

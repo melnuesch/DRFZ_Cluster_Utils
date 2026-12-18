@@ -133,7 +133,11 @@ From: rocker/rstudio:4.6.1
 #     package fails immediately with the misleading "not available for
 #     this version of R" error.
 if (requireNamespace("BiocManager", quietly = TRUE)) {
-  options(repos = BiocManager::repositories())
+  r <- BiocManager::repositories()
+  cn <- sub("VERSION_CODENAME=", "",
+            grep("^VERSION_CODENAME=", readLines("/etc/os-release"), value = TRUE))
+  r["CRAN"] <- paste0("https://p3m.dev/cran/__linux__/", cn, "/latest")
+  options(repos = r)
 }
 EOF
 

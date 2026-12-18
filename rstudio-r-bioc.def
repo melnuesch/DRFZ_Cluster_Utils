@@ -1,7 +1,16 @@
 Bootstrap: docker
 From: rocker/rstudio:4.6.1
 
-# rstudio-r-bioc.def - v2, 2026-12-17
+# rstudio-r-bioc.def - v2, 2026-12-18
+# v5: made independent of the Ubuntu release.
+#    - No versioned runtime library names (libnetcdf19t64, libhdf5-103-1t64,
+#      libglpk40, ...). The -dev packages pull in whichever runtime their 
+#      Ubuntu release uses, so these names no longer break on a new base. 
+#    - Distro codename for the p3m repo is read from /etc/os-release, not
+#      hard-coded as "noble".
+#    - %test fails the build if a required library or tool is missing, so a
+#      problem shows up at build time, not in a user's library(Seurat).
+#    - Version label added: check with `apptainer inspect <image>.sif`.
 
 %labels
     Maintainer DRFZ HPC Team
@@ -14,6 +23,12 @@ From: rocker/rstudio:4.6.1
 %post
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
+
+    # NOTE ON PACKAGE NAMES: only unversioned -dev package names are listed
+    # below. Their runtime libraries (libglpk, libnetcdf, libhdf5, libgsl,
+    # libcurl, libkrb5, ...) come in automatically as dependencies, under
+    # whatever name the base Ubuntu uses. The %test section at the end
+    # check that every library we rely on is actually present.
 
     # --- Case 1: compile-time headers needed by core Bioconductor infrastructure ---
     # zlib: XVector and most compiled Bioconductor packages
@@ -32,22 +47,15 @@ From: rocker/rstudio:4.6.1
 
     # --- Case 2: igraph's runtime chain (Seurat, clustree/ggraph, DoubletFinder,
     #             SeuratData, and anything using igraph for graph-based clustering) ---
+    # libglpk-dev brings in glpk and its SuiteSparse/ltdl runtime chain.
     apt-get install -y --no-install-recommends \
-        libglpk40 \
-        libglpk-dev \
-        libcolamd3 \
-        libamd3 \
-        libltdl7 \
-        libsuitesparseconfig7
-
-    # --- Case 3: curl's own transitive runtime dependencies (Kerberos/GSSAPI) ---
-    # Needed once curl's *runtime* .so (not just -dev headers) is exercised -
+    
+    # --- Case 3: Kerberos/GSSAPI, needed once curl's *runtime* .so (not just
+    #             -dev headers) is exercised -
     # surfaces via Rhdf5lib/flowCore/cytolib and similar CMake-based builds.
+    # libkrb5-dev brings in the Kerberos/GSSAPI runtime libraries. 
     apt-get install -y --no-install-recommends \
-        libcurl4t64 \
-        libkrb5-dev \
-        libgssapi-krb5-2 \
-        libkrb5-3
+        libkrb5-dev
 
     # --- Case 4: build tooling for CMake-based packages (pkg-config) ---
     # NOTE: cmake itself is deliberately NOT installed here - Bioconductor's own
@@ -59,26 +67,20 @@ From: rocker/rstudio:4.6.1
         pkgconf
 
    # --- Case 5: multi-layer chain for mzR / proteomics (netCDF -> HDF5-serial -> szip) ---
+   # libnetcdf-dev brings in the netCDF, HDF5 and szip (libsz2/libaec) runtimes.
     apt-get install -y --no-install-recommends \
-        libnetcdf-dev \
-        libnetcdf19t64 \
-        libhdf5-103-1t64 \
-        libhdf5-hl-100t64 \
-        libsz2 \
-        libaec0
+        libnetcdf-dev
 
     # --- scATAC/ChIP batch: Rhtslib + motif-analysis tooling ---
     # (liblzma-dev, libbz2-dev already covered above)
     # GSL: TFBSTools / DirichletMultinomial
     apt-get install -y --no-install-recommends \
-        libgsl-dev \
-        libgsl27 \
-        libgslcblas0
+        libgsl-dev 
 
     # --- misc runtime deps surfaced during batch testing ---
     # libuv: the 'fs' package (pulled in by treeio and others)
     apt-get install -y --no-install-recommends \
-        libuv1t64
+        libuv1-dev
 
     # --- HTSlib command-line tools (bgzip, tabix) ---
     # Needed by Signac and anything shelling out to htslib's CLI, not just its
@@ -87,8 +89,7 @@ From: rocker/rstudio:4.6.1
     # puts them in /usr/bin, which is on the default PATH for every session
     # automatically - no per-user PATH fix needed once baked into the image.
     apt-get install -y --no-install-recommends \
-        tabix \
-        libhtscodecs2
+        tabix
 
     # --- standard build toolchain ---
     apt-get install -y --no-install-recommends \
@@ -112,9 +113,12 @@ From: rocker/rstudio:4.6.1
     # automatically for every session, in every project, for every user,
     # with no per-project setup required.
     
-    # BiocManager must be installed here
-    Rscript -e 'if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager", repos = "https://p3m.dev/cran/__linux__/noble/latest")'
-    Rscript -e 'if (!requireNamespace("remotes", quietly = TRUE)) install.packages("remotes", repos = "https://p3m.dev/cran/__linux__/noble/latest")'
+    # BiocManager and remotes must be installed here.
+    # The Ubuntu codename (nobel, resolute, ...) is read from the image,
+    # so the same line works on any base.
+    . /etc/os-release
+    Rscript -e "if (!requireNamespace('BiocManager', quietly = TRUE)) install.packages('BiocManager', repos = 'https://p3m.dev/cran/__linux__/${VERSION_CODENAME}/latest')"
+    Rscript -e "if (!requireNamespace('remotes', quietly = TRUE)) install.packages('remotes', repos = 'https://p3m.dev/cran/__linux__/${VERSION_CODENAME}/latest')"
     
     # Find R's actual etc/ directory inside this image (varies slightly
     # by R installation layout) and confirm before relying on it:
@@ -130,6 +134,20 @@ if (requireNamespace("BiocManager", quietly = TRUE)) {
   options(repos = BiocManager::repositories())
 }
 EOF
+
+%test
+    # Runs at the end of `apptainer build`. A failure here fails the build
+    # and names what is missing.
+    for lib in libglpk libamd libcolamd libltdl libsuitesparseconfig \
+               libhdf5 libnetcdf libsz libgsl libgslcblas libuv \
+               libcurl libkrb5 libgssapi_krb5 libhtscodecs; do
+        /sbin/ldconfig -p | grep -q "$lib" || { echo "MISSING runtime library: $lib"; exit 1; }
+    done
+    for tool in tabix bgzip pkgconf; do
+        command -v "$tool" >/dev/null || { echo "MISSING tool: $tool"; exit 1; }
+    done
+    Rscript -e 'stopifnot(requireNamespace("BiocManager", quietly = TRUE), requireNamespace("remotes", quietly = TRUE))'
+
 
 %help
     RStudio Server image with system libraries pre-installed to support
@@ -150,8 +168,9 @@ EOF
     Rprofile.site rather than a per-user .Rprofile. A brand new project
     WORKDIR should work correctly on first use with no manual fixes.
 
-    Built FROM rocker/rstudio with NO version tag pinned. This means "latest"
-    at build time - if you rebuild this image later, you may get a different 
-    upstream R/RStudio version than today's.
+    Built FROM rocker/rstudio:4.6.1 (R 4.6.1, Bioconductor 3.23, Ubuntu 24.04).
+    The base is pinned, so rebuilding later gives the same R version.
+    Moving to a newer R is a deliberate upgrade announced by the HPC team;
+    check your image's version with `apptainer inspect <image>.sif`.
 
   

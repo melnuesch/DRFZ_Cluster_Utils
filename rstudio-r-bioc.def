@@ -15,11 +15,8 @@ From: rocker/rstudio:4.6.1
 %labels
     Maintainer DRFZ HPC Team
     Version v3
-    Description RStudio Server image for single-cell, bulk RNA-seq, ATAC/ChIP-seq,
-                 proteomics(mass spec, NULISA), and CyTOF/flow analysis - system libraries only,
-                 R/Bioconductor packages remain user-installed for version flexibility.
-    BuiltFrom   Consolidated findings from R-package-installation troubleshooting,
-                 covering 7 analysis themes plus several user reports.
+    Description RStudio Server image for single-cell, bulk RNA-seq, ATAC/ChIP-seq, proteomics (mass spec, NULISA) and CyTOF/flow analysis - system libraries only; R/Bioconductor packages are user-installed.
+    BuiltFrom Consolidated findings from R-package-installation troubleshooting (7 analysis themes plus several user reports)
 
 %post
     export DEBIAN_FRONTEND=noninteractive

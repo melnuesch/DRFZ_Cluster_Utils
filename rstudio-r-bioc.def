@@ -1,8 +1,8 @@
 Bootstrap: docker
 From: rocker/rstudio:4.6.1
 
-# rstudio-r-bioc.def - v2, 2026-12-18
-# v5: made independent of the Ubuntu release.
+# rstudio-r-bioc.def - v3, 2026-12-18
+# v2: made independent of the Ubuntu release.
 #    - No versioned runtime library names (libnetcdf19t64, libhdf5-103-1t64,
 #      libglpk40, ...). The -dev packages pull in whichever runtime their 
 #      Ubuntu release uses, so these names no longer break on a new base. 
@@ -14,6 +14,7 @@ From: rocker/rstudio:4.6.1
 
 %labels
     Maintainer DRFZ HPC Team
+    Version v3
     Description RStudio Server image for single-cell, bulk RNA-seq, ATAC/ChIP-seq,
                  proteomics(mass spec, NULISA), and CyTOF/flow analysis - system libraries only,
                  R/Bioconductor packages remain user-installed for version flexibility.
@@ -28,7 +29,7 @@ From: rocker/rstudio:4.6.1
     # below. Their runtime libraries (libglpk, libnetcdf, libhdf5, libgsl,
     # libcurl, libkrb5, ...) come in automatically as dependencies, under
     # whatever name the base Ubuntu uses. The %test section at the end
-    # check that every library we rely on is actually present.
+    # checks that every library we rely on is actually present.
 
     # --- Case 1: compile-time headers needed by core Bioconductor infrastructure ---
     # zlib: XVector and most compiled Bioconductor packages
@@ -49,6 +50,7 @@ From: rocker/rstudio:4.6.1
     #             SeuratData, and anything using igraph for graph-based clustering) ---
     # libglpk-dev brings in glpk and its SuiteSparse/ltdl runtime chain.
     apt-get install -y --no-install-recommends \
+        libglpk-dev
     
     # --- Case 3: Kerberos/GSSAPI, needed once curl's *runtime* .so (not just
     #             -dev headers) is exercised -
@@ -114,7 +116,7 @@ From: rocker/rstudio:4.6.1
     # with no per-project setup required.
     
     # BiocManager and remotes must be installed here.
-    # The Ubuntu codename (nobel, resolute, ...) is read from the image,
+    # The Ubuntu codename (noble, resolute, ...) is read from the image,
     # so the same line works on any base.
     . /etc/os-release
     Rscript -e "if (!requireNamespace('BiocManager', quietly = TRUE)) install.packages('BiocManager', repos = 'https://p3m.dev/cran/__linux__/${VERSION_CODENAME}/latest')"
